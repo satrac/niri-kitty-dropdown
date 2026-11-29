@@ -44,19 +44,38 @@ cd niri-kitty-dropdown
 
 - `~/.local/bin/niri-kitty-dropdown` — a small local launcher
 - `~/.config/niri/scripts/kitty-dropdown` — the hotkey wrapper
-- `~/.config/systemd/user/niri-kitty-dropdown.service` — a symlink to the
-  project's user unit
 
 The launchers run `python3 -m niri_kitty_dropdown` with this project's `src/`
 on `PYTHONPATH`; they do not require the package to be pip-installed. The
 source-tree wrappers in `bin/` do the same when run directly from a checkout.
 
-It then enables and starts the user service. No sudo is required. Use
-`./install.sh --no-systemd` if you manage services yourself.
+The tray is normally started by niri's autostart; no systemd unit is installed
+by default. The installer prints the line to add to your autostart (see
+[Starting at login](#starting-at-login)). If you prefer a user unit, run
+`./install.sh --systemd`; it links and enables the optional unit (only useful
+if your niri session reaches `graphical-session.target`).
 
 The installer backs up an existing regular
 `~/.config/niri/scripts/kitty-dropdown` before replacing it with the hotkey
 wrapper.
+
+### Starting at login
+
+Add this to `~/.config/niri/scripts/niri-autostart.sh` (the snippet assumes the
+`start_bg` helper used by that script):
+
+```sh
+start_bg sh -c 'exec "$HOME/.local/bin/niri-kitty-dropdown" >/dev/null 2>&1'
+```
+
+Or directly in `config.kdl`:
+
+```kdl
+spawn-at-startup "sh" "-c" "exec $HOME/.local/bin/niri-kitty-dropdown >/dev/null 2>&1"
+```
+
+The tray lock makes this idempotent. The hotkey also starts the tray on demand
+if it is not already running.
 
 ## niri configuration
 
@@ -105,8 +124,9 @@ Tray menu:
 - **Quit tray** — hides the dropdown and stops the tray process; the hidden
   kitty server stays, so the next launch restores the same shell
 
-The tray service is started by systemd at login. If it is not running, the
-hotkey starts it automatically after the first toggle.
+The tray service is started by niri's autostart at login (or by the optional
+systemd unit). If it is not running, the hotkey starts it automatically after
+the first toggle.
 
 Left-click or middle-click the tray icon to toggle. The icon shows a green dot
 when the dropdown is visible, gray when hidden, and amber when no terminal is
@@ -147,12 +167,17 @@ Logs: `~/.local/state/niri-kitty-dropdown/tray.log` and `kitty.log`.
 ## Uninstall
 
 ```sh
+# only if you used the optional systemd unit:
 systemctl --user disable --now niri-kitty-dropdown.service
-rm -f ~/.config/systemd/user/niri-kitty-dropdown.service \
-      ~/.local/bin/niri-kitty-dropdown \
-      ~/.config/niri/scripts/kitty-dropdown
+rm -f ~/.config/systemd/user/niri-kitty-dropdown.service
 systemctl --user daemon-reload
+
+rm -f ~/.local/bin/niri-kitty-dropdown \
+      ~/.config/niri/scripts/kitty-dropdown
 ```
+
+Remove the tray line from `~/.config/niri/scripts/niri-autostart.sh` (or the
+`spawn-at-startup` entry in `config.kdl`), then reload niri.
 
 ## Caveats
 
