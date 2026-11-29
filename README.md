@@ -42,12 +42,21 @@ cd niri-kitty-dropdown
 
 `install.sh` installs:
 
+- `~/.local/lib/niri-kitty-dropdown/niri_kitty_dropdown` — a self-contained
+  copy of the Python package
 - `~/.local/bin/niri-kitty-dropdown` — a small local launcher
 - `~/.config/niri/scripts/kitty-dropdown` — the hotkey wrapper
 
-The launchers run `python3 -m niri_kitty_dropdown` with this project's `src/`
-on `PYTHONPATH`; they do not require the package to be pip-installed. The
-source-tree wrappers in `bin/` do the same when run directly from a checkout.
+The launchers run `python3 -m niri_kitty_dropdown` against the installed copy,
+so they do not require the package to be pip-installed and do not reference the
+checkout. The source tree may live on a network mount, be moved, or be removed
+after installation; re-run `install.sh` to update the installed copy. The
+source-tree wrappers in `bin/` run against the checkout directly and are only
+useful while developing.
+
+With `--lib-only`, only the package copy under `~/.local/lib` is updated; the
+launchers are left alone. That suits setups that manage the launchers with
+dotfiles/stow.
 
 The tray is normally started by niri's autostart; no systemd unit is installed
 by default. The installer prints the line to add to your autostart (see
@@ -174,6 +183,7 @@ systemctl --user daemon-reload
 
 rm -f ~/.local/bin/niri-kitty-dropdown \
       ~/.config/niri/scripts/kitty-dropdown
+rm -rf ~/.local/lib/niri-kitty-dropdown
 ```
 
 Remove the tray line from `~/.config/niri/scripts/niri-autostart.sh` (or the

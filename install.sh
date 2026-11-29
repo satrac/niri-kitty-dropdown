@@ -4,26 +4,36 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 bin_dir=${HOME}/.local/bin
+lib_dir=${HOME}/.local/lib/niri-kitty-dropdown
 scripts_dir=${HOME}/.config/niri/scripts
 unit_dir=${HOME}/.config/systemd/user
 enable_systemd=0
+lib_only=0
 
 for arg in "$@"; do
     case $arg in
         --systemd) enable_systemd=1 ;;
         --no-systemd) enable_systemd=0 ;;
+        --lib-only)
+            lib_only=1
+            enable_systemd=0
+            ;;
         -h|--help)
             cat <<EOF
-Usage: ./install.sh [--systemd]
+Usage: ./install.sh [--systemd] [--lib-only]
 
-Installs ~/.local/bin/niri-kitty-dropdown and the hotkey wrapper, and prints
-the niri autostart line.  The tray is normally started by niri's own
-autostart.
+Copies the Python package into ~/.local/lib/niri-kitty-dropdown, installs
+~/.local/bin/niri-kitty-dropdown and the hotkey wrapper, and prints the
+niri autostart line.  The checkout is only needed to install or update;
+the installed app does not reference it.  The tray is normally started by
+niri's own autostart.
 
   --systemd      also link and enable niri-kitty-dropdown.service
                  (only useful if your niri session reaches
                  graphical-session.target)
   --no-systemd   do not install or enable the unit (default)
+  --lib-only     only copy the package into ~/.local/lib; leave the
+                 launchers to dotfiles/stow management
 EOF
             exit 0
             ;;
@@ -34,7 +44,7 @@ EOF
     esac
 done
 
-mkdir -p "$bin_dir" "$scripts_dir"
+mkdir -p "$bin_dir" "$lib_dir" "$scripts_dir"
 
 backup_regular_file() {
     local path=$1
@@ -52,7 +62,7 @@ write_launcher() {
     cat > "$tmp" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-export PYTHONPATH="$root/src\${PYTHONPATH:+:\$PYTHONPATH}"
+export PYTHONPATH="$lib_dir\${PYTHONPATH:+:\$PYTHONPATH}"
 exec python3 -m niri_kitty_dropdown "\$@"
 EOF
     chmod 755 "$tmp"
@@ -74,17 +84,38 @@ EOF
     mv -f -- "$tmp" "$path"
 }
 
-backup_regular_file "$scripts_dir/kitty-dropdown"
-backup_regular_file "$bin_dir/niri-kitty-dropdown"
+# Install a self-contained copy of the package under ~/.local/lib. The
+# checkout may live on a network mount, or be moved/deleted later; the
+# installed app must keep working from local files.
+find "$lib_dir" -mindepth 1 -maxdepth 1 -type d \
+    -name '.niri_kitty_dropdown.*' -exec rm -rf {} +
+staging=$(mktemp -d "$lib_dir/.niri_kitty_dropdown.XXXXXX")
+cp -a "$root/src/niri_kitty_dropdown/." "$staging/"
+find "$staging" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$staging" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+chmod 755 "$staging"
+rm -rf "$lib_dir/niri_kitty_dropdown"
+mv -- "$staging" "$lib_dir/niri_kitty_dropdown"
+cp -f "$root/LICENSE" "$lib_dir/LICENSE"
 
-# Replace symlinks atomically instead of writing through them; the dotfiles
-# package may point the launcher at a checkout.
-write_launcher "$bin_dir/niri-kitty-dropdown"
-write_wrapper "$scripts_dir/kitty-dropdown"
+if [[ $lib_only -eq 1 ]]; then
+    echo "installed:"
+    echo "  $lib_dir/niri_kitty_dropdown"
+    echo "launchers left untouched (--lib-only)."
+else
+    backup_regular_file "$scripts_dir/kitty-dropdown"
+    backup_regular_file "$bin_dir/niri-kitty-dropdown"
 
-echo "installed:"
-echo "  $scripts_dir/kitty-dropdown"
-echo "  $bin_dir/niri-kitty-dropdown"
+    # Replace symlinks atomically instead of writing through them; the dotfiles
+    # package may point the launcher at a checkout.
+    write_launcher "$bin_dir/niri-kitty-dropdown"
+    write_wrapper "$scripts_dir/kitty-dropdown"
+
+    echo "installed:"
+    echo "  $lib_dir/niri_kitty_dropdown"
+    echo "  $scripts_dir/kitty-dropdown"
+    echo "  $bin_dir/niri-kitty-dropdown"
+fi
 
 if [[ $enable_systemd -eq 1 ]]; then
     mkdir -p "$unit_dir"
@@ -117,6 +148,7 @@ if ! python3 -c 'import PySide6' >/dev/null 2>&1; then
     echo "         Install python-pyside6 (Arch) or PySide6 via pip." >&2
 fi
 
+if [[ $lib_only -eq 0 ]]; then
 cat <<EOF
 
 Next steps:
@@ -143,3 +175,4 @@ Next steps:
 
   - Logs: \${XDG_STATE_HOME:-\$HOME/.local/state}/niri-kitty-dropdown/
 EOF
+fi
