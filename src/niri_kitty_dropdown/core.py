@@ -13,8 +13,9 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TypeAlias, cast
 
 APP_ID = "kitty-dropdown"
 INSTANCE_GROUP = "niri-kitty-dropdown"
@@ -28,6 +29,16 @@ TOGGLE_LOCK = RUNTIME_DIR / "niri-kitty-dropdown-toggle.lock"
 TRAY_LOCK = RUNTIME_DIR / "niri-kitty-dropdown-tray.lock"
 LOG_FILE = STATE_DIR / "tray.log"
 KITTY_LOG = STATE_DIR / "kitty.log"
+
+JsonValue: TypeAlias = (
+    bool
+    | int
+    | float
+    | str
+    | Sequence["JsonValue"]
+    | Mapping[str, "JsonValue"]
+    | None
+)
 
 
 def clamp_percent(value: str | int | None, default: int = DEFAULT_PERCENT) -> int:
@@ -51,7 +62,7 @@ def log(message: str) -> None:
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         with LOG_FILE.open("a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
+            _ = handle.write(line + "\n")
     except OSError:
         pass
 
@@ -66,12 +77,12 @@ def _detail(proc: subprocess.CompletedProcess[str]) -> str:
     return proc.stderr.strip() or proc.stdout.strip() or "unknown error"
 
 
-def niri_json(*args: str) -> Any:
+def niri_json(*args: str) -> JsonValue:
     proc = _run(["niri", "msg", "--json", *args])
     if proc.returncode != 0:
         raise RuntimeError(f"niri msg --json {' '.join(args)}: {_detail(proc)}")
     try:
-        return json.loads(proc.stdout or "null")
+        return cast(JsonValue, json.loads(proc.stdout or "null"))
     except json.JSONDecodeError as exc:
         raise RuntimeError(
             f"invalid JSON from niri msg --json {' '.join(args)}: {exc}"
@@ -97,7 +108,7 @@ def server_alive() -> bool:
         return False
 
 
-def kitty_ls() -> Any | None:
+def kitty_ls() -> JsonValue | None:
     try:
         proc = kitty_remote("ls", timeout=2.0)
     except (OSError, subprocess.TimeoutExpired):
@@ -105,19 +116,22 @@ def kitty_ls() -> Any | None:
     if proc.returncode != 0:
         return None
     try:
-        return json.loads(proc.stdout)
+        return cast(JsonValue, json.loads(proc.stdout))
     except json.JSONDecodeError:
         return None
 
 
-def has_terminal(data: Any) -> bool:
+def has_terminal(data: JsonValue) -> bool:
     """Return True if kitty's JSON listing contains a terminal window."""
     if not isinstance(data, list):
         return False
     for os_window in data:
         if not isinstance(os_window, dict):
             continue
-        for tab in os_window.get("tabs") or []:
+        tabs = os_window.get("tabs")
+        if not isinstance(tabs, list):
+            continue
+        for tab in tabs:
             if isinstance(tab, dict) and tab.get("windows"):
                 return True
     return False
@@ -161,7 +175,7 @@ def ensure_server() -> None:
     log("starting hidden kitty server")
     try:
         with KITTY_LOG.open("ab") as kitty_log:
-            subprocess.Popen(
+            _ = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
                 stdout=kitty_log,
@@ -195,7 +209,7 @@ def _spawn_kitty_client() -> None:
         APP_ID,
     ]
     with KITTY_LOG.open("ab") as kitty_log:
-        subprocess.Popen(
+        _ = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
             stdout=kitty_log,
@@ -224,9 +238,12 @@ def ensure_window() -> None:
     raise RuntimeError("kitty window did not appear")
 
 
-def focused_workspace() -> dict[str, Any]:
-    for workspace in niri_json("workspaces"):
-        if workspace.get("is_focused"):
+def focused_workspace() -> dict[str, JsonValue]:
+    workspaces = niri_json("workspaces")
+    if not isinstance(workspaces, list):
+        raise RuntimeError("invalid workspaces response from niri")
+    for workspace in workspaces:
+        if isinstance(workspace, dict) and workspace.get("is_focused"):
             return workspace
     raise RuntimeError("no focused niri workspace")
 
@@ -239,12 +256,14 @@ def focused_output_name() -> str:
     return str(name)
 
 
-def find_window() -> dict[str, Any] | None:
-    matches = [
-        window
-        for window in niri_json("windows")
-        if str(window.get("app_id") or "") == APP_ID
-    ]
+def find_window() -> dict[str, JsonValue] | None:
+    windows = niri_json("windows")
+    if not isinstance(windows, list):
+        return None
+    matches: list[dict[str, JsonValue]] = []
+    for window in windows:
+        if isinstance(window, dict) and str(window.get("app_id") or "") == APP_ID:
+            matches.append(window)
     if not matches:
         return None
     for window in matches:
@@ -253,7 +272,7 @@ def find_window() -> dict[str, Any] | None:
     return matches[0]
 
 
-def wait_for_window(timeout: float = 3.0) -> dict[str, Any]:
+def wait_for_window(timeout: float = 3.0) -> dict[str, JsonValue]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         window = find_window()
@@ -270,13 +289,26 @@ def _nudge_to_left_edge(window_id: int) -> None:
     except Exception as exc:
         log(f"could not query window position: {exc}")
         return
-    window = next((item for item in windows if item.get("id") == window_id), None)
-    if not window:
+    if not isinstance(windows, list):
         return
-    layout = window.get("layout") or {}
-    position = layout.get("tile_pos_in_workspace_view") or [0, 0]
+    window: dict[str, JsonValue] | None = None
+    for item in windows:
+        if isinstance(item, dict) and item.get("id") == window_id:
+            window = item
+            break
+    if window is None:
+        return
+    raw_layout = window.get("layout")
+    layout: dict[str, JsonValue] = raw_layout if isinstance(raw_layout, dict) else {}
+    raw_position = layout.get("tile_pos_in_workspace_view")
+    if isinstance(raw_position, list) and raw_position:
+        raw_x = raw_position[0]
+    else:
+        raw_x = 0
+    if not isinstance(raw_x, (int, float, str)):
+        return
     try:
-        x = int(round(float(position[0] or 0)))
+        x = int(round(float(raw_x)))
     except (TypeError, ValueError):
         return
     if x:
@@ -285,8 +317,11 @@ def _nudge_to_left_edge(window_id: int) -> None:
         )
 
 
-def place_window(window: dict[str, Any]) -> None:
-    window_id = str(window["id"])
+def place_window(window: dict[str, JsonValue]) -> None:
+    raw_window_id = window.get("id")
+    if not isinstance(raw_window_id, int):
+        raise RuntimeError("dropdown window has no id")
+    window_id = str(raw_window_id)
     workspace = focused_workspace()
     output = focused_output_name()
 
@@ -301,11 +336,10 @@ def place_window(window: dict[str, Any]) -> None:
     niri_action("move-window-to-floating", "--id", window_id)
     niri_action("set-window-width", "--id", window_id, "100%")
     niri_action("set-window-height", "--id", window_id, f"{PERCENT}%")
-    _nudge_to_left_edge(window["id"])
+    _nudge_to_left_edge(raw_window_id)
     niri_action("focus-window", "--id", window_id)
     log(
-        f"placed dropdown window {window_id} on {output} "
-        f"workspace {workspace['idx']}"
+        f"placed dropdown window {window_id} on {output} workspace {workspace['idx']}"
     )
 
 
@@ -430,7 +464,7 @@ def ensure_tray_running() -> None:
     ):
         return
     try:
-        subprocess.Popen(
+        _ = subprocess.Popen(
             [sys.executable, "-m", "niri_kitty_dropdown"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

@@ -46,7 +46,7 @@ def _run_tray_locked() -> int:
         font.setPixelSize(28)
         font.setBold(True)
         painter.setFont(font)
-        painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, ">_")
+        _ = painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, ">_")
         dot_color = {
             "visible": "#22c55e",
             "hidden": "#94a3b8",
@@ -55,7 +55,7 @@ def _run_tray_locked() -> int:
         painter.setPen(QColor("#1f2430"))
         painter.setBrush(QColor(dot_color))
         painter.drawEllipse(43, 43, 17, 17)
-        painter.end()
+        _ = painter.end()
         return QIcon(pixmap)
 
     icons = {state: make_icon(state) for state in ("visible", "hidden", "stopped")}
@@ -69,7 +69,7 @@ def _run_tray_locked() -> int:
     quit_action = QAction("Quit tray", menu)
     menu.addAction(toggle_action)
     menu.addAction(close_action)
-    menu.addSeparator()
+    _ = menu.addSeparator()
     menu.addAction(quit_action)
     tray.setContextMenu(menu)
 
@@ -127,10 +127,10 @@ def _run_tray_locked() -> int:
         ):
             on_toggle()
 
-    toggle_action.triggered.connect(on_toggle)
-    close_action.triggered.connect(on_close)
-    quit_action.triggered.connect(on_quit)
-    tray.activated.connect(on_activated)
+    _ = toggle_action.triggered.connect(on_toggle)
+    _ = close_action.triggered.connect(on_close)
+    _ = quit_action.triggered.connect(on_quit)
+    _ = tray.activated.connect(on_activated)
 
     tray.show()
     refresh()
@@ -138,7 +138,7 @@ def _run_tray_locked() -> int:
 
     timer = QTimer(app)
     timer.setInterval(1000)
-    timer.timeout.connect(refresh)
+    _ = timer.timeout.connect(refresh)
     timer.start()
 
     return app.exec()

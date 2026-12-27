@@ -4,8 +4,17 @@ from __future__ import annotations
 
 import argparse
 import os
+from typing import cast
 
 from . import __version__, core
+
+
+class _Args(argparse.Namespace):
+    toggle: bool = False
+    show: bool = False
+    hide: bool = False
+    close_terminal: bool = False
+    status: bool = False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -14,29 +23,29 @@ def main(argv: list[str] | None = None) -> int:
         description="Tray-aware dropdown terminal for niri and kitty.",
     )
     action = parser.add_mutually_exclusive_group()
-    action.add_argument(
+    _ = action.add_argument(
         "--toggle",
         action="store_true",
         help="toggle the dropdown (the hotkey wrapper uses this)",
     )
-    action.add_argument(
+    _ = action.add_argument(
         "--show", action="store_true", help="show and focus the dropdown"
     )
-    action.add_argument("--hide", action="store_true", help="hide the dropdown")
-    action.add_argument(
+    _ = action.add_argument("--hide", action="store_true", help="hide the dropdown")
+    _ = action.add_argument(
         "--close-terminal",
         action="store_true",
         help="close the kitty terminal and its server",
     )
-    action.add_argument(
+    _ = action.add_argument(
         "--status",
         action="store_true",
         help="print visible, hidden or stopped",
     )
-    parser.add_argument(
+    _ = parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
-    args = parser.parse_args(argv)
+    args = cast(_Args, parser.parse_args(argv))
 
     if not any(
         (args.toggle, args.show, args.hide, args.close_terminal, args.status)
