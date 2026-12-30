@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Hotkey wrapper: SUPER+F12 (or any niri bind) calls this without arguments.
+# Source-tree launcher: run the package without installing it.
 set -euo pipefail
 self=$(readlink -f -- "${BASH_SOURCE[0]}")
 root=$(cd -- "$(dirname -- "$self")/.." && pwd)
-if [[ $# -eq 0 ]]; then
-    set -- --toggle
-fi
-exec "$root/bin/niri-kitty-dropdown" "$@"
+export PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m kitty_dropdown "$@"

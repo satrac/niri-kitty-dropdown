@@ -1,4 +1,4 @@
-"""Qt StatusNotifierItem tray front-end."""
+"""Tray front-end: native XEmbed helper on i3, Qt SNI elsewhere."""
 
 from __future__ import annotations
 
@@ -10,6 +10,28 @@ from . import core
 
 
 def run_tray() -> int:
+    if core._tray_disabled():
+        core.log("tray disabled by KITTY_DROPDOWN_NO_TRAY")
+        return 0
+    if core._session() == "i3":
+        return _run_native_tray()
+    return _run_qt_tray()
+
+
+def _run_native_tray() -> int:
+    path = core.tray_binary()
+    if not path:
+        core.log("native tray helper not found; install it with ./install.sh")
+        return 1
+    try:
+        os.execv(path, [path])
+    except OSError as exc:
+        core.log(f"could not run tray helper {path}: {exc}")
+        return 1
+    return 1  # unreachable
+
+
+def _run_qt_tray() -> int:
     lock_fd = core.acquire_lock(core.TRAY_LOCK)
     if lock_fd is None:
         core.log("tray service already running; exiting")
@@ -30,7 +52,7 @@ def _run_tray_locked() -> int:
         return 1
 
     app = QApplication([sys.argv[0]])
-    app.setApplicationName("niri-kitty-dropdown")
+    app.setApplicationName("kitty-dropdown")
     app.setQuitOnLastWindowClosed(False)
 
     def make_icon(state: str) -> QIcon:
@@ -61,7 +83,7 @@ def _run_tray_locked() -> int:
     icons = {state: make_icon(state) for state in ("visible", "hidden", "stopped")}
 
     tray = QSystemTrayIcon(icons["stopped"])
-    tray.setToolTip("Niri Kitty Dropdown: starting")
+    tray.setToolTip("Kitty Dropdown: starting")
 
     menu = QMenu()
     toggle_action = QAction("Toggle dropdown", menu)
@@ -87,12 +109,13 @@ def _run_tray_locked() -> int:
         if state != state_holder["state"]:
             state_holder["state"] = state
             tray.setIcon(icons[state])
-            tray.setToolTip(f"Niri Kitty Dropdown: {state}")
+            tray.setToolTip(f"Kitty Dropdown: {state}")
             core.log(f"state: {state}")
 
         now_ready = QSystemTrayIcon.isSystemTrayAvailable()
         if now_ready and not host_ready:
-            tray.hide()
+            # Re-calling show() lets Qt register once the watcher is up without
+            # hide()/show() tearing down the SNI item on Qt 6 Wayland.
             tray.show()
             core.log("tray host is available; re-registered")
         host_ready = now_ready

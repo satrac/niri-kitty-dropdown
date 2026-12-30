@@ -1,6 +1,6 @@
 [Unit]
-Description=Niri Kitty Dropdown tray
-Documentation=https://github.com/satrac/niri-kitty-dropdown
+Description=Kitty Dropdown tray
+Documentation=https://github.com/satrac/kitty-dropdown
 PartOf=graphical-session.target
 After=graphical-session.target
 Requisite=graphical-session.target
@@ -9,7 +9,7 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/niri-kitty-dropdown
+ExecStart=%h/.local/bin/kitty-dropdown
 Restart=on-failure
 RestartSec=2
 Environment=PYTHONUNBUFFERED=1
